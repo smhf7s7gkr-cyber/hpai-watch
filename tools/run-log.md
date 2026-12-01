@@ -1,0 +1,5 @@
+# Run log
+
+One line per run, newest first. Written by tools/hpai.py log.
+
+- 2026-12-01 18:43 UTC | added 43, patched 8, deleted 2, pruned 18 (US +33: 22 wild-bird batches, 9 flocks, 1 mammal, 1 human; Canada +2; EU +4; UK +4); newest 2026-11-30; 597 detections from 2026-08-13; unreadable: CDC wastewater data API (blocked, figures kept from Nov 25), GOV.UK search API (England page read instead), BC wildlife layer and APHIS Wildlife Services sampling layer (API links not fetchable unattended), CFIA control zones (not read), Oregon Health Authority page and DNREC release (blocked), IZSVe wild-bird PDF, gov.ie housing-order release and Polish notices list (site errors), Rijksoverheid outbreak table and FLI page (no data in the fetched text); stale: ADIS weekly report still Nov 12-18 (AGES to Nov 29 used for totals), APHA wild-bird list still week 46, CWHC no report since Nov 5; not checked: UKHSA, GB non-avian wildlife page, USGS NWHC; artifact: data.json published (this session's tool also had to re-send the page; content unchanged apart from the wrapper line)
