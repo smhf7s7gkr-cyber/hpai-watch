@@ -1,30 +1,42 @@
 #!/usr/bin/env python3
 """HPAI Watch data tool.
 
-data.json is the one file the public site reads. This tool checks it and
-applies small change files to it, so nobody has to edit 300 KB of JSON by hand.
+data.json is the one file the site reads. This tool reads it, checks it and
+applies small change files to it, so nobody has to handle 300 KB of JSON by hand.
 
-  python3 -I tools/hpai.py validate data.json
+Reading (prints a little at a time; never print the whole file):
   python3 -I tools/hpai.py status   data.json
+  python3 -I tools/hpai.py show     data.json summary        (or signals, europe, events)
+  python3 -I tools/hpai.py find     data.json --since 2026-11-15 --state KS,MO --text owl
+        filters: --since --until (dates), --state --country --category (comma lists),
+                 --text (in county, what, source), --full (whole documents), --events
+  python3 -I tools/hpai.py get      data.json ID [ID ...]    whole documents by id
+
+Changing:
+  python3 -I tools/hpai.py validate data.json
   python3 -I tools/hpai.py apply    data.json changes.json [--stamp] [--allow-shrink]
+  python3 -I tools/hpai.py log      tools/run-log.md "one line about this run"
 
 A change file is JSON with any of these keys (applied in this order):
 
   "replace": [{"path": "summary.headline", "find": "old text", "with": "new text"}]
         exact text swap inside one string; "find" must occur exactly once
-  "set":     {"summary.tiles.poultry.value": "32", "signals.milk": {...}}
+  "set":     {"summary": {...}, "signals.wastewater": {...}, "europe.tiles.wild.value": "342"}
         replace the value at a path (dots for keys, [n] for list items)
   "delete":  [{"path": "summary.notes[2]", "startswith": "Old note"}]
         remove a key or list item; "startswith" (optional) must match its text
   "upsert_detections": [{"id": "2026-12-01-ks-barton-wild", "date": "2026-12-01", ...}]
+        whole documents: added when the id is new, replaced when it exists
+  "patch_detections":  {"2026-11-20-tx-dairy": {"count": 2, "county": null}}
+        change some fields of an existing document; null removes a field
   "delete_detections": ["2026-08-10-wi-unknown-wild"]
-  "upsert_events":     [...]            same shape as detections, for die-off events
-  "delete_events":     [...]
-  "prune_days": 110                     drop detections older than this many days
-                                        (and finished events older than that)
+  "upsert_events", "patch_events", "delete_events": the same, for die-off events
+  "prune_days": 110
+        drop detections older than this many days (and finished events that old)
 
-Nothing is written unless the result passes validation. The public file must not
-carry personal wording: any text containing "Jay's" fails validation.
+--stamp sets summary.updatedAt and europe.updatedAt to the current time.
+Nothing is written unless the result passes validation. The file is public and
+must not carry personal wording: any text containing "Jay's" fails validation.
 """
 import datetime
 import json
@@ -210,6 +222,21 @@ def upsert(docs, new_docs, report, label):
             report[f"{label} added"] += 1
 
 
+def patch(docs, patches, report, label):
+    by_id = {d["id"]: d for d in docs}
+    for doc_id, fields in patches.items():
+        if doc_id not in by_id:
+            raise ValueError(f"patch: {label} {doc_id} does not exist")
+        if "id" in fields:
+            raise ValueError(f"patch: {label} {doc_id}: an id cannot be changed")
+        for key, value in fields.items():
+            if value is None:
+                by_id[doc_id].pop(key, None)
+            else:
+                by_id[doc_id][key] = value
+        report[f"{label} patched"] += 1
+
+
 def remove(docs, ids, report, label):
     wanted = set(ids)
     present = {d["id"] for d in docs}
@@ -224,7 +251,8 @@ def apply_changes(data, changes, today, stamp):
     report = {k: 0 for k in (
         "text replaced", "values set", "items deleted",
         "detections added", "detections updated", "detections deleted",
-        "events added", "events updated", "events deleted", "pruned")}
+        "detections patched", "events added", "events updated", "events deleted",
+        "events patched", "pruned")}
 
     for op in changes.get("replace", []):
         node, key = walk(data, op["path"])
@@ -251,10 +279,10 @@ def apply_changes(data, changes, today, stamp):
         del node[key]
         report["items deleted"] += 1
 
-    upsert(data["detections"], changes.get("upsert_detections", []), report, "detections")
-    data["detections"] = remove(data["detections"], changes.get("delete_detections", []), report, "detections")
-    upsert(data["events"], changes.get("upsert_events", []), report, "events")
-    data["events"] = remove(data["events"], changes.get("delete_events", []), report, "events")
+    for label in ("detections", "events"):
+        upsert(data[label], changes.get(f"upsert_{label}", []), report, label)
+        patch(data[label], changes.get(f"patch_{label}", {}), report, label)
+        data[label] = remove(data[label], changes.get(f"delete_{label}", []), report, label)
 
     days = changes.get("prune_days")
     if days:
@@ -292,32 +320,78 @@ def show(problems, kind):
         print(f"{kind}: ... and {len(problems) - 40} more")
 
 
-def main(argv):
-    flags = {a for a in argv[1:] if a.startswith("--")}
-    args = [a for a in argv[1:] if not a.startswith("--")]
-    if len(args) < 2 or args[0] not in ("validate", "status", "apply"):
-        print(__doc__)
-        return 2
-    command, data_path = args[0], args[1]
-    data = load(data_path)
+def cmd_show(data, block):
+    if block not in TOP_KEYS:
+        raise ValueError(f"show: choose one of {TOP_KEYS[:4]}")
+    if block == "detections":
+        raise ValueError("show: detections is too large to print; use find")
+    if block == "events":
+        for doc in data["events"]:
+            print(dumps(doc))
+    else:
+        print(json.dumps(data[block], ensure_ascii=False, indent=1))
 
-    if command == "status":
-        status(data)
-        return 0
 
-    if command == "validate":
-        errors, warnings = validate(data)
-        show(warnings, "warning")
-        show(errors, "ERROR")
-        print("OK" if not errors else f"{len(errors)} error(s)")
-        return 1 if errors else 0
+def cmd_find(data, opts):
+    def wanted(name):
+        value = opts.get(name)
+        return {v.strip().lower() for v in value.split(",")} if value else None
 
-    if len(args) < 3:
-        print("apply needs a change file")
-        return 2
+    states, countries, categories = wanted("state"), wanted("country"), wanted("category")
+    text = (opts.get("text") or "").lower()
+    docs = data["events"] if "events" in opts else data["detections"]
+    shown = 0
+    for doc in docs:
+        date = doc.get("date", "")
+        if opts.get("since") and date < opts["since"]:
+            continue
+        if opts.get("until") and date > opts["until"]:
+            continue
+        if states and str(doc.get("state", "")).lower() not in states:
+            continue
+        if countries and str(doc.get("country", "")).lower() not in countries:
+            continue
+        if categories and str(doc.get("category", "")).lower() not in categories:
+            continue
+        if text and text not in " ".join(str(doc.get(k, "")) for k in ("county", "what", "source", "species", "id")).lower():
+            continue
+        shown += 1
+        if "full" in opts:
+            print(dumps(doc))
+        else:
+            count = f"{doc['count']} {doc.get('countUnit', '')}".strip() if "count" in doc else "-"
+            what = str(doc.get("what", doc.get("species", "")))
+            print(" | ".join([doc["id"], date, str(doc.get("state", "")), str(doc.get("county", "-")),
+                              str(doc.get("category", doc.get("kind", ""))), count, what[:110]]))
+    print(f"({shown} of {len(docs)} shown)")
+
+
+def cmd_get(data, ids):
+    by_id = {d["id"]: d for d in data["detections"] + data["events"]}
+    for doc_id in ids:
+        print(dumps(by_id[doc_id]) if doc_id in by_id else f"not found: {doc_id}")
+
+
+def cmd_log(path, text):
+    """Newest line first; keep the last 90 runs."""
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    header = "# Run log\n\nOne line per run, newest first. Written by tools/hpai.py log.\n\n"
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [ln for ln in f.read().splitlines() if ln.startswith("- ")]
+    except FileNotFoundError:
+        lines = []
+    lines.insert(0, f"- {stamp} | " + " ".join(text.split()))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header + "\n".join(lines[:90]) + "\n")
+    print(f"Logged to {path}.")
+
+
+def cmd_apply(data, data_path, change_path, flags):
     before = dumps(data)
     count_before = len(data["detections"])
-    report = apply_changes(data, load(args[2]), datetime.datetime.now(datetime.timezone.utc).date(), "--stamp" in flags)
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    report = apply_changes(data, load(change_path), today, "stamp" in flags)
     data = normalize(data)
     errors, warnings = validate(data)
     show(warnings, "warning")
@@ -325,7 +399,7 @@ def main(argv):
         show(errors, "ERROR")
         print("Nothing written.")
         return 1
-    if len(data["detections"]) < 0.75 * count_before and "--allow-shrink" not in flags:
+    if len(data["detections"]) < 0.75 * count_before and "allow-shrink" not in flags:
         print(f"ERROR: detections would drop from {count_before} to {len(data['detections'])}. "
               "Nothing written (use --allow-shrink if that is intended).")
         return 1
@@ -336,7 +410,60 @@ def main(argv):
         return 0
     with open(data_path, "w", encoding="utf-8") as f:
         f.write(after)
-    print(f"Wrote {data_path}: {len(data['detections'])} detections, {len(data['events'])} events, {len(after.encode('utf-8'))} bytes.")
+    print(f"Wrote {data_path}: {len(data['detections'])} detections, {len(data['events'])} events, "
+          f"{len(after.encode('utf-8'))} bytes, updated {data['summary'].get('updatedAt')}.")
+    return 0
+
+
+def main(argv):
+    opts, args, i = {}, [], 1
+    valued = {"since", "until", "state", "country", "category", "text"}
+    while i < len(argv):
+        arg = argv[i]
+        if arg.startswith("--"):
+            name = arg[2:]
+            if name in valued:
+                if i + 1 >= len(argv):
+                    raise ValueError(f"--{name} needs a value")
+                opts[name] = argv[i + 1]
+                i += 1
+            else:
+                opts[name] = True
+        else:
+            args.append(arg)
+        i += 1
+    commands = ("status", "show", "find", "get", "validate", "apply", "log")
+    if len(args) < 2 or args[0] not in commands:
+        print(__doc__)
+        return 2
+    command = args[0]
+    if command == "log":
+        if len(args) < 3:
+            raise ValueError("log needs a file and a line of text")
+        cmd_log(args[1], args[2])
+        return 0
+
+    data = load(args[1])
+    if command == "status":
+        status(data)
+    elif command == "show":
+        if len(args) < 3:
+            raise ValueError("show needs a block name: summary, signals, europe or events")
+        cmd_show(data, args[2])
+    elif command == "find":
+        cmd_find(data, opts)
+    elif command == "get":
+        cmd_get(data, args[2:])
+    elif command == "validate":
+        errors, warnings = validate(data)
+        show(warnings, "warning")
+        show(errors, "ERROR")
+        print("OK" if not errors else f"{len(errors)} error(s)")
+        return 1 if errors else 0
+    elif command == "apply":
+        if len(args) < 3:
+            raise ValueError("apply needs a change file")
+        return cmd_apply(data, args[1], args[2], opts)
     return 0
 
 

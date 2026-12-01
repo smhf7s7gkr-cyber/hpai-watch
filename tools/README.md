@@ -4,12 +4,19 @@
 data: `{ summary, signals, europe, events: [...], detections: [...] }`.
 Everything else in the root (page, maps, icons) changes rarely.
 
+## Files here
+
+- `hpai.py`: the tool described below.
+- `DAILY_UPDATE.md`: working instructions for the scheduled morning update.
+- `run-log.md`: one line per update run, newest first (created by the first run).
+
 ## The tool
 
 `tools/hpai.py` checks `data.json` and applies small change files to it.
 
 ```
 python3 -I tools/hpai.py status   data.json                # what is in the file
+python3 -I tools/hpai.py find     data.json --state KS     # search it, one line per document
 python3 -I tools/hpai.py validate data.json                # check it
 python3 -I tools/hpai.py apply    data.json changes.json   # apply a change file
 ```
@@ -29,6 +36,7 @@ Add `--stamp` to `apply` to set both "Updated" times to now. The header of
 
 ## Why change files
 
-The private Claude artifact reads a Claude database. A cloud session cannot
-save that database to a file, so the site cannot be refreshed by exporting it.
-Updates to the site are therefore made as change files against `data.json`.
+The private Claude artifact used to read a Claude database. A cloud session
+cannot save that database to a file, so the site could not be refreshed by
+exporting it. Since December 2026 the artifact reads its own copy of
+`data.json`, and every update is a change file applied to this one file.
