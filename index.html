@@ -324,7 +324,7 @@ footer{font-size:12px;color:var(--muted);line-height:1.5;border-top:1px solid va
       <div class="mine">Places you follow are outlined on the map, highlighted in the log, and grouped under the “My states” filter.</div>
       <input type="search" id="mineSearch" class="search" placeholder="Search states, provinces, countries" autocomplete="off" aria-label="Search states, provinces and countries">
       <div class="row" style="justify-content:space-between">
-        <div class="row" style="gap:6px" id="presets"><button type="button" class="chip" data-preset="licensed">License states</button><button type="button" class="chip" data-preset="central">Central Flyway</button></div>
+        <div class="row" style="gap:6px" id="presets"><button type="button" class="chip" data-preset="central">Central Flyway</button></div>
         <button type="button" class="link" id="mineClear">Clear all</button>
       </div>
       <div class="sheet-body" id="mineList"></div>
@@ -356,7 +356,7 @@ footer{font-size:12px;color:var(--muted);line-height:1.5;border-top:1px solid va
   const mevents=()=>events.filter(e=>inMode(e.state));
   const DEFAULT_HEADLINE={na:"Recent H5N1 detections in the United States and Canada from USDA APHIS, CDC, CFIA and state and provincial agencies, refreshed every morning.",eu:"Recent HPAI detections in the EU and UK from ADIS, EFSA, Defra/APHA and national authorities, refreshed every morning."};
   const CATS={commercial:"Commercial poultry",backyard:"Backyard flock",wild:"Wild bird",mammal:"Mammal",dairy:"Dairy cattle",human:"Human",other:"Other"};
-  const DEFAULT_MINE=["KS","MO","AZ","ID","UT","SD"];
+  const DEFAULT_MINE=[];
   const $=id=>document.getElementById(id);
   const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const fmt=n=>typeof n==="number"&&isFinite(n)?n.toLocaleString("en-US"):"";
@@ -835,7 +835,7 @@ footer{font-size:12px;color:var(--muted);line-height:1.5;border-top:1px solid va
   fetch("us-states.json").then(r=>r.json()).then(j=>{geo=j;renderMap();}).catch(()=>{$("mapHead").innerHTML='<b>Map unavailable</b><span class="mine">The map data didn\'t load. Pull down to reload.</span>';});
 
   /* ---------- My states sheet ---------- */
-  const PRESETS={licensed:["AZ","SD","UT","ID","MO","KS"],central:["MT","ND","SD","WY","NE","CO","KS","OK","NM","TX","AB","SK","MB","NT","NU"]};
+  const PRESETS={central:["MT","ND","SD","WY","NE","CO","KS","OK","NM","TX","AB","SK","MB","NT","NU"]};
   let mineQ="";
   function renderMineList(){
     const el=$("mineList");if(!el)return;
